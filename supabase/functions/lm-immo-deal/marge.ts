@@ -18,6 +18,7 @@ export type Parametres = {
   comparables?: { tolerance_surface?: number; min_ventes?: number };
   travaux_m2?: Partial<Record<ModeleTravaux, number>>;
   coef_revente?: Partial<Record<ModeleTravaux, number>>;
+  duree_mois_modele?: Partial<Record<ModeleTravaux, number>>;
 };
 
 // ---------- Modèles de travaux (dans parametres.valeurs.travaux_m2 et .coef_revente) ----------
@@ -31,6 +32,7 @@ export const MODELES_TRAVAUX: { id: ModeleTravaux; label: string }[] = [
 ];
 const FORFAITS_DEFAUT: Record<ModeleTravaux, number> = { revente_etat: 0, rafraichissement: 500, renovation_complete: 1000, haut_de_gamme: 1500 };
 const COEF_DEFAUT: Record<ModeleTravaux, number> = { revente_etat: 0.9, rafraichissement: 1, renovation_complete: 1, haut_de_gamme: 1.1 };
+const DUREE_DEFAUT: Record<ModeleTravaux, number> = { revente_etat: 4, rafraichissement: 6, renovation_complete: 9, haut_de_gamme: 12 };
 const ALIAS: Record<string, ModeleTravaux> = { aucun: "revente_etat" }; // ancien identifiant
 
 function modeleValide(m: unknown): ModeleTravaux | null {
@@ -50,6 +52,12 @@ export function coefRevente(m: ModeleTravaux | "personnalise", p: Parametres): n
   return p.coef_revente?.[m] ?? COEF_DEFAUT[m];
 }
 
+/** Durée de portage par défaut du modèle (mois). « Personnalisé » : duree_mois générale. */
+export function dureeModele(m: ModeleTravaux | "personnalise", p: Parametres): number {
+  if (m === "personnalise") return p.duree_mois;
+  return p.duree_mois_modele?.[m] ?? DUREE_DEFAUT[m];
+}
+
 /**
  * Modèle proposé d'après l'état estimé par l'IA. Haut de gamme et revente en l'état ne sont
  * jamais proposés : ce sont des choix de stratégie. Bon état → rafraîchissement ;
@@ -60,13 +68,20 @@ export function modeleTravauxParDefaut(etat: string | null | undefined): ModeleT
   return "renovation_complete";
 }
 
-/** Travaux retenus : montant saisi à la main > modèle choisi > modèle déduit de l'état. */
-export function travauxRetenus(h: { travaux_m2?: number | null; modele_travaux?: string | null }, etat: string | null | undefined, p: Parametres) {
+/**
+ * Hypothèses de travaux retenues : montant saisi à la main > modèle choisi > modèle déduit de l'état.
+ * Durée : saisie à la main > durée du modèle.
+ */
+export function travauxRetenus(
+  h: { travaux_m2?: number | null; modele_travaux?: string | null; duree_mois?: number | null },
+  etat: string | null | undefined, p: Parametres,
+) {
+  const dureeSaisie = typeof h.duree_mois === "number" && Number.isFinite(h.duree_mois) && h.duree_mois > 0 ? h.duree_mois : null;
   if (typeof h.travaux_m2 === "number" && Number.isFinite(h.travaux_m2) && h.travaux_m2 >= 0) {
-    return { modele: "personnalise" as const, travaux_m2: h.travaux_m2, coef_revente: 1 };
+    return { modele: "personnalise" as const, travaux_m2: h.travaux_m2, coef_revente: 1, duree_mois: dureeSaisie ?? p.duree_mois };
   }
   const m = modeleValide(h.modele_travaux) ?? modeleTravauxParDefaut(etat);
-  return { modele: m, travaux_m2: forfaitTravaux(m, p), coef_revente: coefRevente(m, p) };
+  return { modele: m, travaux_m2: forfaitTravaux(m, p), coef_revente: coefRevente(m, p), duree_mois: dureeSaisie ?? dureeModele(m, p) };
 }
 
 /** Applique le coefficient de revente à la fourchette DVF (arrondi au millier, comme get_comparables). */

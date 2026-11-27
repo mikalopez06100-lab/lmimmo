@@ -5,7 +5,7 @@ import AuthGate from "@/components/AuthGate";
 import Nav from "@/components/Nav";
 import { api, type Fiche } from "@/lib/api";
 import {
-  appliquerCoef, calculerScore, classer, coefRevente, forfaitTravaux, fourchetteSansExclus, margesTroisHypotheses, MODELES_TRAVAUX, travauxRetenus, type Confiance, type Hypothese, type ModeleTravaux,
+  appliquerCoef, calculerScore, classer, coefRevente, dureeModele, forfaitTravaux, fourchetteSansExclus, margesTroisHypotheses, MODELES_TRAVAUX, travauxRetenus, type Confiance, type Hypothese, type ModeleTravaux,
 } from "@/supabase/functions/lm-immo-deal/marge";
 
 const Carte = dynamic(() => import("@/components/CarteComparables"), { ssr: false });
@@ -35,7 +35,7 @@ function FicheDeal({ id }: { id: string }) {
       setPrixAchat(String(h.prix_achat ?? r.annonce.prix ?? ""));
       const tr = travauxRetenus(h, an && !an.erreur ? an.etat_estime : null, r.parametres);
       setModele(tr.modele); setTravaux(String(tr.travaux_m2));
-      setDuree(String(h.duree_mois ?? r.parametres.duree_mois));
+      setDuree(String(tr.duree_mois));
       setExclus(h.exclus ?? []); setStatut(r.deal?.statut ?? "nouveau"); setNotes(r.deal?.notes ?? "");
     } catch (e: any) { setErr(e.message); }
   }
@@ -48,7 +48,7 @@ function FicheDeal({ id }: { id: string }) {
     const marche = recalc?.prix_revente ?? est.prix_revente;
     const coef = coefRevente(modele, f.parametres);
     const revente = appliquerCoef(marche, coef);
-    const base = { prix_achat: num(prixAchat) ?? 0, surface, travaux_m2: num0(travaux) ?? 0, duree_mois: num(duree) ?? f.parametres.duree_mois };
+    const base = { prix_achat: num(prixAchat) ?? 0, surface, travaux_m2: num0(travaux) ?? 0, duree_mois: num(duree) ?? dureeModele(modele, f.parametres) };
     const marges = margesTroisHypotheses(base, revente, f.parametres);
     const an = f.analyse?.resultat;
     const baisse = f.prix_historique.some((p) => Number(p.prix) > Number(f.annonce.prix));
@@ -68,7 +68,7 @@ function FicheDeal({ id }: { id: string }) {
     try {
       await api.majDeal(id, {
         ...extra,
-        hypotheses: { prix_achat: num(prixAchat), travaux_m2: modele === "personnalise" ? num0(travaux) : null, modele_travaux: modele === "personnalise" ? null : modele, duree_mois: num(duree), exclus, revente_recalculee: calc?.recalc?.prix_revente ?? null },
+        hypotheses: { prix_achat: num(prixAchat), travaux_m2: modele === "personnalise" ? num0(travaux) : null, modele_travaux: modele === "personnalise" ? null : modele, duree_mois: num(duree) === dureeModele(modele, f.parametres) ? null : num(duree), exclus, revente_recalculee: calc?.recalc?.prix_revente ?? null },
       });
       setMsg("Enregistré."); await charger();
     } catch (e: any) { setMsg(e.message); } finally { setBusy(false); }
@@ -151,10 +151,11 @@ function FicheDeal({ id }: { id: string }) {
                 <select value={modele} onChange={(e) => {
                   const m = e.target.value as ModeleTravaux | "personnalise"; setModele(m);
                   if (m !== "personnalise") setTravaux(String(forfaitTravaux(m, f.parametres)));
+                  setDuree(String(dureeModele(m, f.parametres)));
                 }}>
                   {MODELES_TRAVAUX.map((m) => {
                     const c = coefRevente(m.id, f.parametres);
-                    return <option key={m.id} value={m.id}>{m.label} · {forfaitTravaux(m.id, f.parametres)} €/m²{c !== 1 ? ` · revente × ${String(c).replace(".", ",")}` : ""}</option>;
+                    return <option key={m.id} value={m.id}>{m.label} · {forfaitTravaux(m.id, f.parametres)} €/m²{c !== 1 ? ` · revente × ${String(c).replace(".", ",")}` : ""} · {dureeModele(m.id, f.parametres)} mois</option>;
                   })}
                   <option value="personnalise">Personnalisé</option>
                 </select>

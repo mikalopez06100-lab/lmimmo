@@ -126,7 +126,7 @@ describe("prompt versionné", () => {
   });
 });
 
-import { appliquerCoef, coefRevente, forfaitTravaux, modeleTravauxParDefaut, travauxRetenus } from "@/supabase/functions/lm-immo-deal/marge";
+import { appliquerCoef, coefRevente, dureeModele, forfaitTravaux, modeleTravauxParDefaut, travauxRetenus } from "@/supabase/functions/lm-immo-deal/marge";
 describe("modèles de travaux", () => {
   const PT: Parametres = {
     ...P,
@@ -156,26 +156,36 @@ describe("modèles de travaux", () => {
     expect(modeleTravauxParDefaut("inconnu")).toBe("renovation_complete");
   });
   it("priorité : montant saisi > modèle choisi > état", () => {
-    expect(travauxRetenus({}, "a_rafraichir", PT)).toEqual({ modele: "rafraichissement", travaux_m2: 500, coef_revente: 1 });
-    expect(travauxRetenus({ modele_travaux: "haut_de_gamme" }, "a_rafraichir", PT)).toEqual({ modele: "haut_de_gamme", travaux_m2: 1500, coef_revente: 1.1 });
-    expect(travauxRetenus({ modele_travaux: "revente_etat" }, "a_renover_lourd", PT)).toEqual({ modele: "revente_etat", travaux_m2: 0, coef_revente: 0.9 });
+    expect(travauxRetenus({}, "a_rafraichir", PT)).toEqual({ modele: "rafraichissement", travaux_m2: 500, coef_revente: 1, duree_mois: 6 });
+    expect(travauxRetenus({ modele_travaux: "haut_de_gamme" }, "a_rafraichir", PT)).toEqual({ modele: "haut_de_gamme", travaux_m2: 1500, coef_revente: 1.1, duree_mois: 12 });
+    expect(travauxRetenus({ modele_travaux: "revente_etat" }, "a_renover_lourd", PT)).toEqual({ modele: "revente_etat", travaux_m2: 0, coef_revente: 0.9, duree_mois: 4 });
     expect(travauxRetenus({ modele_travaux: "aucun" }, "a_renover_lourd", PT).modele).toBe("revente_etat");
-    expect(travauxRetenus({ modele_travaux: "haut_de_gamme", travaux_m2: 800 }, "a_rafraichir", PT)).toEqual({ modele: "personnalise", travaux_m2: 800, coef_revente: 1 });
+    expect(travauxRetenus({ modele_travaux: "haut_de_gamme", travaux_m2: 800 }, "a_rafraichir", PT)).toEqual({ modele: "personnalise", travaux_m2: 800, coef_revente: 1, duree_mois: 9 });
     expect(travauxRetenus({ modele_travaux: "n_importe_quoi" }, "a_renover_lourd", PT).travaux_m2).toBe(1000);
+  });
+  it("durée de portage par modèle : 4 / 6 / 9 / 12 mois, la saisie l'emporte", () => {
+    expect(dureeModele("revente_etat", P)).toBe(4);
+    expect(dureeModele("rafraichissement", P)).toBe(6);
+    expect(dureeModele("renovation_complete", P)).toBe(9);
+    expect(dureeModele("haut_de_gamme", P)).toBe(12);
+    expect(dureeModele("personnalise", P)).toBe(9);
+    expect(dureeModele("haut_de_gamme", { ...P, duree_mois_modele: { haut_de_gamme: 14 } })).toBe(14);
+    expect(travauxRetenus({ modele_travaux: "haut_de_gamme", duree_mois: 10 }, null, PT).duree_mois).toBe(10);
   });
   it("coefficient appliqué à toute la fourchette, arrondi au millier", () => {
     expect(appliquerCoef({ p25: 200_000, mediane: 220_000, p75: 240_000 }, 1.1)).toEqual({ p25: 220_000, mediane: 242_000, p75: 264_000 });
     expect(appliquerCoef({ p25: 200_000, mediane: 220_000, p75: 240_000 }, 0.9)).toEqual({ p25: 180_000, mediane: 198_000, p75: 216_000 });
   });
   it("T2 45 m² : rénovation complète vs revente en l'état vs haut de gamme", () => {
-    const base = { prix_achat: 150_000, surface: 45, duree_mois: 9 };
+    const base = { prix_achat: 150_000, surface: 45 };
     const marche = { p25: 220_000, mediane: 220_000, p75: 220_000 };
     const run = (m: string) => {
       const t = travauxRetenus({ modele_travaux: m }, null, PT);
-      return calculerMarge({ ...base, travaux_m2: t.travaux_m2, prix_revente: appliquerCoef(marche, t.coef_revente).p25 }, PT);
+      return calculerMarge({ ...base, travaux_m2: t.travaux_m2, duree_mois: t.duree_mois, prix_revente: appliquerCoef(marche, t.coef_revente).p25 }, PT);
     };
-    expect(run("renovation_complete").travaux).toBe(45_000);
-    expect(run("revente_etat")).toMatchObject({ travaux: 0, prix_revente: 198_000 });
-    expect(run("haut_de_gamme")).toMatchObject({ travaux: 67_500, prix_revente: 242_000 });
+    expect(run("renovation_complete")).toMatchObject({ travaux: 45_000, portage: 13_500 });
+    expect(run("revente_etat")).toMatchObject({ travaux: 0, prix_revente: 198_000, portage: 6_000 });
+    expect(run("rafraichissement")).toMatchObject({ travaux: 22_500, portage: 9_000 });
+    expect(run("haut_de_gamme")).toMatchObject({ travaux: 67_500, prix_revente: 242_000, portage: 18_000 });
   });
 });

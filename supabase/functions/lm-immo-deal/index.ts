@@ -145,7 +145,7 @@ async function evaluer(annonceId: string) {
   const tr = travauxRetenus(h, analyse.etat_estime, p);
   const base = {
     prix_achat: Number(h.prix_achat ?? a.prix), surface: Number(a.surface),
-    travaux_m2: tr.travaux_m2, duree_mois: Number(h.duree_mois ?? p.duree_mois),
+    travaux_m2: tr.travaux_m2, duree_mois: tr.duree_mois,
   };
   const marche = h.revente_recalculee ?? { p25: Number(est.p25), mediane: Number(est.mediane), p75: Number(est.p75) };
   const revente = appliquerCoef(marche, tr.coef_revente);
