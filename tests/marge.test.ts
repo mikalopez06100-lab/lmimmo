@@ -126,30 +126,56 @@ describe("prompt versionné", () => {
   });
 });
 
-import { forfaitTravaux, modeleTravauxParDefaut, travauxRetenus } from "@/supabase/functions/lm-immo-deal/marge";
+import { appliquerCoef, coefRevente, forfaitTravaux, modeleTravauxParDefaut, travauxRetenus } from "@/supabase/functions/lm-immo-deal/marge";
 describe("modèles de travaux", () => {
-  const PT: Parametres = { ...P, travaux_m2: { rafraichissement: 500, renovation_complete: 1000, haut_de_gamme: 1500 } };
-  it("forfaits lus dans les paramètres", () => {
+  const PT: Parametres = {
+    ...P,
+    travaux_m2: { revente_etat: 0, rafraichissement: 500, renovation_complete: 1000, haut_de_gamme: 1500 },
+    coef_revente: { revente_etat: 0.9, rafraichissement: 1, renovation_complete: 1, haut_de_gamme: 1.1 },
+  };
+  it("forfaits et coefficients lus dans les paramètres", () => {
+    expect(forfaitTravaux("revente_etat", PT)).toBe(0);
     expect(forfaitTravaux("rafraichissement", PT)).toBe(500);
     expect(forfaitTravaux("renovation_complete", PT)).toBe(1000);
     expect(forfaitTravaux("haut_de_gamme", PT)).toBe(1500);
-    expect(forfaitTravaux("aucun", PT)).toBe(0);
+    expect(coefRevente("revente_etat", PT)).toBe(0.9);
+    expect(coefRevente("haut_de_gamme", PT)).toBe(1.1);
+    expect(coefRevente("rafraichissement", PT)).toBe(1);
+    expect(coefRevente("personnalise", PT)).toBe(1);
     expect(forfaitTravaux("haut_de_gamme", { ...PT, travaux_m2: { haut_de_gamme: 1700 } })).toBe(1700);
   });
-  it("modèle proposé selon l'état, jamais haut de gamme par défaut", () => {
+  it("valeurs par défaut si absentes des paramètres", () => {
+    expect(coefRevente("revente_etat", P)).toBe(0.9);
+    expect(coefRevente("haut_de_gamme", P)).toBe(1.1);
+    expect(forfaitTravaux("renovation_complete", P)).toBe(1000);
+  });
+  it("modèle proposé selon l'état : bon état → rafraîchissement, jamais haut de gamme ni en l'état", () => {
+    expect(modeleTravauxParDefaut("bon_etat")).toBe("rafraichissement");
     expect(modeleTravauxParDefaut("a_rafraichir")).toBe("rafraichissement");
     expect(modeleTravauxParDefaut("a_renover_lourd")).toBe("renovation_complete");
     expect(modeleTravauxParDefaut("inconnu")).toBe("renovation_complete");
-    expect(modeleTravauxParDefaut("bon_etat")).toBe("aucun");
   });
   it("priorité : montant saisi > modèle choisi > état", () => {
-    expect(travauxRetenus({}, "a_rafraichir", PT)).toEqual({ modele: "rafraichissement", travaux_m2: 500 });
-    expect(travauxRetenus({ modele_travaux: "haut_de_gamme" }, "a_rafraichir", PT)).toEqual({ modele: "haut_de_gamme", travaux_m2: 1500 });
-    expect(travauxRetenus({ modele_travaux: "haut_de_gamme", travaux_m2: 800 }, "a_rafraichir", PT)).toEqual({ modele: "personnalise", travaux_m2: 800 });
+    expect(travauxRetenus({}, "a_rafraichir", PT)).toEqual({ modele: "rafraichissement", travaux_m2: 500, coef_revente: 1 });
+    expect(travauxRetenus({ modele_travaux: "haut_de_gamme" }, "a_rafraichir", PT)).toEqual({ modele: "haut_de_gamme", travaux_m2: 1500, coef_revente: 1.1 });
+    expect(travauxRetenus({ modele_travaux: "revente_etat" }, "a_renover_lourd", PT)).toEqual({ modele: "revente_etat", travaux_m2: 0, coef_revente: 0.9 });
+    expect(travauxRetenus({ modele_travaux: "aucun" }, "a_renover_lourd", PT).modele).toBe("revente_etat");
+    expect(travauxRetenus({ modele_travaux: "haut_de_gamme", travaux_m2: 800 }, "a_rafraichir", PT)).toEqual({ modele: "personnalise", travaux_m2: 800, coef_revente: 1 });
     expect(travauxRetenus({ modele_travaux: "n_importe_quoi" }, "a_renover_lourd", PT).travaux_m2).toBe(1000);
   });
-  it("T2 45 m² en rénovation complète : 45 000 € de travaux", () => {
-    const m = calculerMarge({ prix_achat: 150_000, surface: 45, travaux_m2: travauxRetenus({}, "a_renover_lourd", PT).travaux_m2, duree_mois: 9, prix_revente: 220_000 }, PT);
-    expect(m.travaux).toBe(45_000);
+  it("coefficient appliqué à toute la fourchette, arrondi au millier", () => {
+    expect(appliquerCoef({ p25: 200_000, mediane: 220_000, p75: 240_000 }, 1.1)).toEqual({ p25: 220_000, mediane: 242_000, p75: 264_000 });
+    expect(appliquerCoef({ p25: 200_000, mediane: 220_000, p75: 240_000 }, 0.9)).toEqual({ p25: 180_000, mediane: 198_000, p75: 216_000 });
+  });
+  it("T2 45 m² : rénovation complète vs revente en l'état vs haut de gamme", () => {
+    const base = { prix_achat: 150_000, surface: 45, duree_mois: 9 };
+    const marche = { p25: 220_000, mediane: 220_000, p75: 220_000 };
+    const run = (m: string) => {
+      const t = travauxRetenus({ modele_travaux: m }, null, PT);
+      return calculerMarge({ ...base, travaux_m2: t.travaux_m2, prix_revente: appliquerCoef(marche, t.coef_revente).p25 }, PT);
+    };
+    expect(run("renovation_complete").travaux).toBe(45_000);
+    expect(run("revente_etat")).toMatchObject({ travaux: 0, prix_revente: 198_000 });
+    expect(run("haut_de_gamme")).toMatchObject({ travaux: 67_500, prix_revente: 242_000 });
   });
 });

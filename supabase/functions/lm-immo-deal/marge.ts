@@ -16,40 +16,64 @@ export type Parametres = {
   seuil_jaune: number;
   score_min_vert: number;
   comparables?: { tolerance_surface?: number; min_ventes?: number };
-  travaux_m2?: Partial<Record<Exclude<ModeleTravaux, "aucun">, number>>;
+  travaux_m2?: Partial<Record<ModeleTravaux, number>>;
+  coef_revente?: Partial<Record<ModeleTravaux, number>>;
 };
 
-// ---------- Modèles de travaux (forfaits €/m², dans parametres.valeurs.travaux_m2) ----------
-export type ModeleTravaux = "aucun" | "rafraichissement" | "renovation_complete" | "haut_de_gamme";
+// ---------- Modèles de travaux (dans parametres.valeurs.travaux_m2 et .coef_revente) ----------
+// Chaque modèle = un forfait de travaux en €/m² + un coefficient appliqué au prix de revente DVF.
+export type ModeleTravaux = "revente_etat" | "rafraichissement" | "renovation_complete" | "haut_de_gamme";
 export const MODELES_TRAVAUX: { id: ModeleTravaux; label: string }[] = [
-  { id: "aucun", label: "Aucuns travaux" },
+  { id: "revente_etat", label: "Revente en l'état" },
   { id: "rafraichissement", label: "Rafraîchissement" },
   { id: "renovation_complete", label: "Rénovation complète" },
   { id: "haut_de_gamme", label: "Haut de gamme" },
 ];
-const FORFAITS_DEFAUT = { rafraichissement: 500, renovation_complete: 1000, haut_de_gamme: 1500 };
+const FORFAITS_DEFAUT: Record<ModeleTravaux, number> = { revente_etat: 0, rafraichissement: 500, renovation_complete: 1000, haut_de_gamme: 1500 };
+const COEF_DEFAUT: Record<ModeleTravaux, number> = { revente_etat: 0.9, rafraichissement: 1, renovation_complete: 1, haut_de_gamme: 1.1 };
+const ALIAS: Record<string, ModeleTravaux> = { aucun: "revente_etat" }; // ancien identifiant
 
-/** €/m² du modèle, lu dans les paramètres (valeurs par défaut de Michaël si absent). */
+function modeleValide(m: unknown): ModeleTravaux | null {
+  if (typeof m !== "string") return null;
+  const x = ALIAS[m] ?? m;
+  return MODELES_TRAVAUX.some((t) => t.id === x) ? (x as ModeleTravaux) : null;
+}
+
+/** €/m² du modèle, lu dans les paramètres (valeurs de Michaël par défaut). */
 export function forfaitTravaux(m: ModeleTravaux, p: Parametres): number {
-  if (m === "aucun") return 0;
   return p.travaux_m2?.[m] ?? FORFAITS_DEFAUT[m];
 }
 
+/** Coefficient sur le prix de revente DVF : 0,9 en l'état, 1,1 en haut de gamme, 1 sinon. */
+export function coefRevente(m: ModeleTravaux | "personnalise", p: Parametres): number {
+  if (m === "personnalise") return 1;
+  return p.coef_revente?.[m] ?? COEF_DEFAUT[m];
+}
+
 /**
- * Modèle proposé d'après l'état estimé par l'IA. Haut de gamme n'est jamais proposé :
- * c'est un choix de positionnement, pas un état. État inconnu → rénovation complète (prudent).
+ * Modèle proposé d'après l'état estimé par l'IA. Haut de gamme et revente en l'état ne sont
+ * jamais proposés : ce sont des choix de stratégie. Bon état → rafraîchissement ;
+ * lourd ou inconnu → rénovation complète (prudent).
  */
 export function modeleTravauxParDefaut(etat: string | null | undefined): ModeleTravaux {
-  if (etat === "bon_etat") return "aucun";
-  if (etat === "a_rafraichir") return "rafraichissement";
+  if (etat === "bon_etat" || etat === "a_rafraichir") return "rafraichissement";
   return "renovation_complete";
 }
 
 /** Travaux retenus : montant saisi à la main > modèle choisi > modèle déduit de l'état. */
 export function travauxRetenus(h: { travaux_m2?: number | null; modele_travaux?: string | null }, etat: string | null | undefined, p: Parametres) {
-  if (typeof h.travaux_m2 === "number" && Number.isFinite(h.travaux_m2) && h.travaux_m2 >= 0) return { modele: "personnalise" as const, travaux_m2: h.travaux_m2 };
-  const m = MODELES_TRAVAUX.some((x) => x.id === h.modele_travaux) ? (h.modele_travaux as ModeleTravaux) : modeleTravauxParDefaut(etat);
-  return { modele: m, travaux_m2: forfaitTravaux(m, p) };
+  if (typeof h.travaux_m2 === "number" && Number.isFinite(h.travaux_m2) && h.travaux_m2 >= 0) {
+    return { modele: "personnalise" as const, travaux_m2: h.travaux_m2, coef_revente: 1 };
+  }
+  const m = modeleValide(h.modele_travaux) ?? modeleTravauxParDefaut(etat);
+  return { modele: m, travaux_m2: forfaitTravaux(m, p), coef_revente: coefRevente(m, p) };
+}
+
+/** Applique le coefficient de revente à la fourchette DVF (arrondi au millier, comme get_comparables). */
+export function appliquerCoef(f: Fourchette, coef: number): Fourchette {
+  if (coef === 1) return f;
+  const k = (x: number) => Math.round((x * coef) / 1000) * 1000;
+  return { p25: k(f.p25), mediane: k(f.mediane), p75: k(f.p75) };
 }
 
 export type Fourchette = { p25: number; mediane: number; p75: number };

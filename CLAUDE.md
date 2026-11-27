@@ -10,7 +10,7 @@ Lis `BRIEF_agent_sourcing_LM-IMMO.md` avant toute chose : c'est la spec de réf�
   - `marge.ts` est partagé avec l'appli (recalcul en direct) : module pur, sans import.
   - Prompt : éditer `prompts/analyse.md` (bumper `version`), puis `npm run sync:prompt` et redéployer. Un test vérifie la synchro.
   - Secret requis côté Supabase : `ANTHROPIC_API_KEY` (Edge Functions > Secrets).
-  - Travaux : 3 forfaits de Michaël dans `parametres.valeurs.travaux_m2` (rafraîchissement 500, rénovation complète 1000, haut de gamme 1500 €/m²). Modèle proposé selon l'état IA (bon état → aucun, à rafraîchir → rafraîchissement, lourd/inconnu → rénovation complète), modifiable sur la fiche. La fourchette IA n'est plus qu'indicative.
+  - Travaux : 4 modèles dans `parametres.valeurs` (`travaux_m2` + `coef_revente`) : revente en l'état 0 €/m² × 0,9 ; rafraîchissement 500 × 1 ; rénovation complète 1000 × 1 ; haut de gamme 1500 × 1,1. Le coefficient s'applique à la fourchette DVF. Proposé selon l'état IA (bon état / à rafraîchir → rafraîchissement, lourd / inconnu → rénovation complète), modifiable sur la fiche. La fourchette IA n'est qu'indicative.
   - Barème du score (sous-pondérations) : choix provisoire, à valider par Michaël.
 - Tests : `npm test` (vitest).
 - L'appli n'utilise pas encore PostgREST sur `lm_immo` : l'estimation passe par l'edge function. Pour les phases suivantes, ajouter `lm_immo` aux schémas exposés (dashboard Supabase > API) ou passer par des routes serveur.

@@ -5,7 +5,7 @@ import AuthGate from "@/components/AuthGate";
 import Nav from "@/components/Nav";
 import { api, type Fiche } from "@/lib/api";
 import {
-  calculerScore, classer, forfaitTravaux, fourchetteSansExclus, margesTroisHypotheses, MODELES_TRAVAUX, travauxRetenus, type Confiance, type Hypothese, type ModeleTravaux,
+  appliquerCoef, calculerScore, classer, coefRevente, forfaitTravaux, fourchetteSansExclus, margesTroisHypotheses, MODELES_TRAVAUX, travauxRetenus, type Confiance, type Hypothese, type ModeleTravaux,
 } from "@/supabase/functions/lm-immo-deal/marge";
 
 const Carte = dynamic(() => import("@/components/CarteComparables"), { ssr: false });
@@ -45,7 +45,9 @@ function FicheDeal({ id }: { id: string }) {
     if (!f?.estimation || !f.annonce.surface) return null;
     const est = f.estimation.resultat; const surface = Number(f.annonce.surface);
     const recalc = exclus.length ? fourchetteSansExclus(est.ventes, exclus, surface) : null;
-    const revente = recalc?.prix_revente ?? est.prix_revente;
+    const marche = recalc?.prix_revente ?? est.prix_revente;
+    const coef = coefRevente(modele, f.parametres);
+    const revente = appliquerCoef(marche, coef);
     const base = { prix_achat: num(prixAchat) ?? 0, surface, travaux_m2: num0(travaux) ?? 0, duree_mois: num(duree) ?? f.parametres.duree_mois };
     const marges = margesTroisHypotheses(base, revente, f.parametres);
     const an = f.analyse?.resultat;
@@ -58,8 +60,8 @@ function FicheDeal({ id }: { id: string }) {
     // Prix d'achat max pour atteindre le seuil vert sur P25 (marge linéaire en prix d'achat)
     const k = 1 + f.parametres.taux_frais_acquisition + f.parametres.taux_portage_mensuel * base.duree_mois;
     const prixMaxVert = (revente.p25 * (1 - f.parametres.taux_frais_revente - f.parametres.seuil_vert) - surface * base.travaux_m2) / k;
-    return { revente, recalc, marges, score, cl, prixMaxVert };
-  }, [f, prixAchat, travaux, duree, exclus]);
+    return { marche, coef, revente, recalc, marges, score, cl, prixMaxVert };
+  }, [f, prixAchat, travaux, duree, exclus, modele]);
 
   async function sauver(extra: { statut?: string; notes?: string } = {}) {
     if (!f) return; setBusy(true); setMsg(null);
@@ -130,9 +132,9 @@ function FicheDeal({ id }: { id: string }) {
           <section className="card stack">
             <p className={`badge ${f.estimation.confiance}`}>{CONF[f.estimation.confiance]}</p>
             <div className="kpis">
-              <div><span className="muted">Prudent (P25)</span><strong>{eur(calc.revente.p25)}</strong></div>
-              <div className="main"><span className="muted">Médiane</span><strong>{eur(calc.revente.mediane)}</strong></div>
-              <div><span className="muted">Haut (P75)</span><strong>{eur(calc.revente.p75)}</strong></div>
+              <div><span className="muted">Prudent (P25)</span><strong>{eur(calc.marche.p25)}</strong></div>
+              <div className="main"><span className="muted">Médiane</span><strong>{eur(calc.marche.mediane)}</strong></div>
+              <div><span className="muted">Haut (P75)</span><strong>{eur(calc.marche.p75)}</strong></div>
             </div>
             <p className="muted small">
               {calc.recalc ? `Recalculé sur ${calc.recalc.nb_ventes} des ${est.ventes.length} ventes affichées (${exclus.length} exclue${exclus.length > 1 ? "s" : ""}) — approximation : seules les 40 plus proches sont connues.`
@@ -150,13 +152,17 @@ function FicheDeal({ id }: { id: string }) {
                   const m = e.target.value as ModeleTravaux | "personnalise"; setModele(m);
                   if (m !== "personnalise") setTravaux(String(forfaitTravaux(m, f.parametres)));
                 }}>
-                  {MODELES_TRAVAUX.map((m) => <option key={m.id} value={m.id}>{m.label} · {forfaitTravaux(m.id, f.parametres)} €/m²</option>)}
+                  {MODELES_TRAVAUX.map((m) => {
+                    const c = coefRevente(m.id, f.parametres);
+                    return <option key={m.id} value={m.id}>{m.label} · {forfaitTravaux(m.id, f.parametres)} €/m²{c !== 1 ? ` · revente × ${String(c).replace(".", ",")}` : ""}</option>;
+                  })}
                   <option value="personnalise">Personnalisé</option>
                 </select>
               </label>
               {modele === "personnalise" && <label>Travaux (€/m²)<input inputMode="numeric" value={travaux} onChange={(e) => setTravaux(e.target.value)} /></label>}
               <label>Durée (mois)<input inputMode="numeric" value={duree} onChange={(e) => setDuree(e.target.value)} /></label>
             </div>
+            {calc.coef !== 1 && <p className="warn">Revente = prix marché DVF × {String(calc.coef).replace(".", ",")} ({calc.coef < 1 ? "vente en l'état, décote" : "finition haut de gamme, surcote"}).</p>}
             <div className="table">
               <table>
                 <thead><tr><th></th>{(["p25", "mediane", "p75"] as Hypothese[]).map((h) => <th key={h}>{h === "p25" ? "P25" : h === "p75" ? "P75" : "Médiane"}</th>)}</tr></thead>
