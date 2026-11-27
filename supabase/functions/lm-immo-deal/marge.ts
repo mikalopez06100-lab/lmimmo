@@ -31,7 +31,7 @@ export const MODELES_TRAVAUX: { id: ModeleTravaux; label: string }[] = [
   { id: "haut_de_gamme", label: "Haut de gamme" },
 ];
 const FORFAITS_DEFAUT: Record<ModeleTravaux, number> = { revente_etat: 0, rafraichissement: 500, renovation_complete: 1000, haut_de_gamme: 1500 };
-const COEF_DEFAUT: Record<ModeleTravaux, number> = { revente_etat: 0.9, rafraichissement: 1, renovation_complete: 1, haut_de_gamme: 1.1 };
+const COEF_DEFAUT: Record<ModeleTravaux, number> = { revente_etat: 0.9, rafraichissement: 1, renovation_complete: 1.05, haut_de_gamme: 1.1 };
 const DUREE_DEFAUT: Record<ModeleTravaux, number> = { revente_etat: 4, rafraichissement: 6, renovation_complete: 9, haut_de_gamme: 12 };
 const ALIAS: Record<string, ModeleTravaux> = { aucun: "revente_etat" }; // ancien identifiant
 
@@ -46,7 +46,7 @@ export function forfaitTravaux(m: ModeleTravaux, p: Parametres): number {
   return p.travaux_m2?.[m] ?? FORFAITS_DEFAUT[m];
 }
 
-/** Coefficient sur le prix de revente DVF : 0,9 en l'état, 1,1 en haut de gamme, 1 sinon. */
+/** Coefficient sur le prix de revente DVF : 0,9 en l'état, 1 en rafraîchissement, 1,05 en rénovation complète, 1,1 en haut de gamme. */
 export function coefRevente(m: ModeleTravaux | "personnalise", p: Parametres): number {
   if (m === "personnalise") return 1;
   return p.coef_revente?.[m] ?? COEF_DEFAUT[m];

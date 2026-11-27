@@ -131,7 +131,7 @@ describe("modèles de travaux", () => {
   const PT: Parametres = {
     ...P,
     travaux_m2: { revente_etat: 0, rafraichissement: 500, renovation_complete: 1000, haut_de_gamme: 1500 },
-    coef_revente: { revente_etat: 0.9, rafraichissement: 1, renovation_complete: 1, haut_de_gamme: 1.1 },
+    coef_revente: { revente_etat: 0.9, rafraichissement: 1, renovation_complete: 1.05, haut_de_gamme: 1.1 },
   };
   it("forfaits et coefficients lus dans les paramètres", () => {
     expect(forfaitTravaux("revente_etat", PT)).toBe(0);
@@ -141,12 +141,14 @@ describe("modèles de travaux", () => {
     expect(coefRevente("revente_etat", PT)).toBe(0.9);
     expect(coefRevente("haut_de_gamme", PT)).toBe(1.1);
     expect(coefRevente("rafraichissement", PT)).toBe(1);
+    expect(coefRevente("renovation_complete", PT)).toBe(1.05);
     expect(coefRevente("personnalise", PT)).toBe(1);
     expect(forfaitTravaux("haut_de_gamme", { ...PT, travaux_m2: { haut_de_gamme: 1700 } })).toBe(1700);
   });
   it("valeurs par défaut si absentes des paramètres", () => {
     expect(coefRevente("revente_etat", P)).toBe(0.9);
     expect(coefRevente("haut_de_gamme", P)).toBe(1.1);
+    expect(coefRevente("renovation_complete", P)).toBe(1.05);
     expect(forfaitTravaux("renovation_complete", P)).toBe(1000);
   });
   it("modèle proposé selon l'état : bon état → rafraîchissement, jamais haut de gamme ni en l'état", () => {
@@ -183,7 +185,7 @@ describe("modèles de travaux", () => {
       const t = travauxRetenus({ modele_travaux: m }, null, PT);
       return calculerMarge({ ...base, travaux_m2: t.travaux_m2, duree_mois: t.duree_mois, prix_revente: appliquerCoef(marche, t.coef_revente).p25 }, PT);
     };
-    expect(run("renovation_complete")).toMatchObject({ travaux: 45_000, portage: 13_500 });
+    expect(run("renovation_complete")).toMatchObject({ travaux: 45_000, portage: 13_500, prix_revente: 231_000 });
     expect(run("revente_etat")).toMatchObject({ travaux: 0, prix_revente: 198_000, portage: 6_000 });
     expect(run("rafraichissement")).toMatchObject({ travaux: 22_500, portage: 9_000 });
     expect(run("haut_de_gamme")).toMatchObject({ travaux: 67_500, prix_revente: 242_000, portage: 18_000 });
