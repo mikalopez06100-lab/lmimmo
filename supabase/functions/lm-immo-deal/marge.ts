@@ -16,14 +16,48 @@ export type Parametres = {
   seuil_jaune: number;
   score_min_vert: number;
   comparables?: { tolerance_surface?: number; min_ventes?: number };
+  travaux_m2?: Partial<Record<Exclude<ModeleTravaux, "aucun">, number>>;
 };
+
+// ---------- Modèles de travaux (forfaits €/m², dans parametres.valeurs.travaux_m2) ----------
+export type ModeleTravaux = "aucun" | "rafraichissement" | "renovation_complete" | "haut_de_gamme";
+export const MODELES_TRAVAUX: { id: ModeleTravaux; label: string }[] = [
+  { id: "aucun", label: "Aucuns travaux" },
+  { id: "rafraichissement", label: "Rafraîchissement" },
+  { id: "renovation_complete", label: "Rénovation complète" },
+  { id: "haut_de_gamme", label: "Haut de gamme" },
+];
+const FORFAITS_DEFAUT = { rafraichissement: 500, renovation_complete: 1000, haut_de_gamme: 1500 };
+
+/** €/m² du modèle, lu dans les paramètres (valeurs par défaut de Michaël si absent). */
+export function forfaitTravaux(m: ModeleTravaux, p: Parametres): number {
+  if (m === "aucun") return 0;
+  return p.travaux_m2?.[m] ?? FORFAITS_DEFAUT[m];
+}
+
+/**
+ * Modèle proposé d'après l'état estimé par l'IA. Haut de gamme n'est jamais proposé :
+ * c'est un choix de positionnement, pas un état. État inconnu → rénovation complète (prudent).
+ */
+export function modeleTravauxParDefaut(etat: string | null | undefined): ModeleTravaux {
+  if (etat === "bon_etat") return "aucun";
+  if (etat === "a_rafraichir") return "rafraichissement";
+  return "renovation_complete";
+}
+
+/** Travaux retenus : montant saisi à la main > modèle choisi > modèle déduit de l'état. */
+export function travauxRetenus(h: { travaux_m2?: number | null; modele_travaux?: string | null }, etat: string | null | undefined, p: Parametres) {
+  if (typeof h.travaux_m2 === "number" && Number.isFinite(h.travaux_m2) && h.travaux_m2 >= 0) return { modele: "personnalise" as const, travaux_m2: h.travaux_m2 };
+  const m = MODELES_TRAVAUX.some((x) => x.id === h.modele_travaux) ? (h.modele_travaux as ModeleTravaux) : modeleTravauxParDefaut(etat);
+  return { modele: m, travaux_m2: forfaitTravaux(m, p) };
+}
 
 export type Fourchette = { p25: number; mediane: number; p75: number };
 
 export type EntreeMarge = {
   prix_achat: number;
   surface: number;
-  travaux_m2: number; // €/m², moyenne(bas, haut) par défaut
+  travaux_m2: number; // €/m², forfait du modèle de travaux retenu
   duree_mois: number;
   prix_revente: number;
 };

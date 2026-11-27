@@ -125,3 +125,31 @@ describe("prompt versionné", () => {
     expect(readFileSync("supabase/functions/lm-immo-deal/prompt.ts", "utf8")).toBe(construirePrompt(readFileSync("prompts/analyse.md", "utf8")));
   });
 });
+
+import { forfaitTravaux, modeleTravauxParDefaut, travauxRetenus } from "@/supabase/functions/lm-immo-deal/marge";
+describe("modèles de travaux", () => {
+  const PT: Parametres = { ...P, travaux_m2: { rafraichissement: 500, renovation_complete: 1000, haut_de_gamme: 1500 } };
+  it("forfaits lus dans les paramètres", () => {
+    expect(forfaitTravaux("rafraichissement", PT)).toBe(500);
+    expect(forfaitTravaux("renovation_complete", PT)).toBe(1000);
+    expect(forfaitTravaux("haut_de_gamme", PT)).toBe(1500);
+    expect(forfaitTravaux("aucun", PT)).toBe(0);
+    expect(forfaitTravaux("haut_de_gamme", { ...PT, travaux_m2: { haut_de_gamme: 1700 } })).toBe(1700);
+  });
+  it("modèle proposé selon l'état, jamais haut de gamme par défaut", () => {
+    expect(modeleTravauxParDefaut("a_rafraichir")).toBe("rafraichissement");
+    expect(modeleTravauxParDefaut("a_renover_lourd")).toBe("renovation_complete");
+    expect(modeleTravauxParDefaut("inconnu")).toBe("renovation_complete");
+    expect(modeleTravauxParDefaut("bon_etat")).toBe("aucun");
+  });
+  it("priorité : montant saisi > modèle choisi > état", () => {
+    expect(travauxRetenus({}, "a_rafraichir", PT)).toEqual({ modele: "rafraichissement", travaux_m2: 500 });
+    expect(travauxRetenus({ modele_travaux: "haut_de_gamme" }, "a_rafraichir", PT)).toEqual({ modele: "haut_de_gamme", travaux_m2: 1500 });
+    expect(travauxRetenus({ modele_travaux: "haut_de_gamme", travaux_m2: 800 }, "a_rafraichir", PT)).toEqual({ modele: "personnalise", travaux_m2: 800 });
+    expect(travauxRetenus({ modele_travaux: "n_importe_quoi" }, "a_renover_lourd", PT).travaux_m2).toBe(1000);
+  });
+  it("T2 45 m² en rénovation complète : 45 000 € de travaux", () => {
+    const m = calculerMarge({ prix_achat: 150_000, surface: 45, travaux_m2: travauxRetenus({}, "a_renover_lourd", PT).travaux_m2, duree_mois: 9, prix_revente: 220_000 }, PT);
+    expect(m.travaux).toBe(45_000);
+  });
+});

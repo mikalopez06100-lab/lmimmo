@@ -5,7 +5,7 @@ import AuthGate from "@/components/AuthGate";
 import Nav from "@/components/Nav";
 import { api, type Fiche } from "@/lib/api";
 import {
-  calculerScore, classer, fourchetteSansExclus, margesTroisHypotheses, travauxM2Moyen, type Confiance, type Hypothese,
+  calculerScore, classer, forfaitTravaux, fourchetteSansExclus, margesTroisHypotheses, MODELES_TRAVAUX, travauxRetenus, type Confiance, type Hypothese, type ModeleTravaux,
 } from "@/supabase/functions/lm-immo-deal/marge";
 
 const Carte = dynamic(() => import("@/components/CarteComparables"), { ssr: false });
@@ -24,7 +24,7 @@ const num = (s: string) => { const n = Number(s.replace(/\s/g, "").replace(",", 
 
 function FicheDeal({ id }: { id: string }) {
   const [f, setF] = useState<Fiche | null>(null); const [err, setErr] = useState<string | null>(null);
-  const [prixAchat, setPrixAchat] = useState(""); const [travaux, setTravaux] = useState(""); const [duree, setDuree] = useState("");
+  const [prixAchat, setPrixAchat] = useState(""); const [travaux, setTravaux] = useState(""); const [modele, setModele] = useState<ModeleTravaux | "personnalise">("renovation_complete"); const [duree, setDuree] = useState("");
   const [exclus, setExclus] = useState<string[]>([]); const [statut, setStatut] = useState("nouveau"); const [notes, setNotes] = useState("");
   const [msg, setMsg] = useState<string | null>(null); const [busy, setBusy] = useState(false);
 
@@ -33,7 +33,8 @@ function FicheDeal({ id }: { id: string }) {
       const r = await api.fiche(id); setF(r);
       const h = r.deal?.hypotheses ?? {}; const an = r.analyse?.resultat;
       setPrixAchat(String(h.prix_achat ?? r.annonce.prix ?? ""));
-      setTravaux(String(Math.round(h.travaux_m2 ?? (an && !an.erreur ? travauxM2Moyen(an.travaux_m2_bas, an.travaux_m2_haut) : 0))));
+      const tr = travauxRetenus(h, an && !an.erreur ? an.etat_estime : null, r.parametres);
+      setModele(tr.modele); setTravaux(String(tr.travaux_m2));
       setDuree(String(h.duree_mois ?? r.parametres.duree_mois));
       setExclus(h.exclus ?? []); setStatut(r.deal?.statut ?? "nouveau"); setNotes(r.deal?.notes ?? "");
     } catch (e: any) { setErr(e.message); }
@@ -65,7 +66,7 @@ function FicheDeal({ id }: { id: string }) {
     try {
       await api.majDeal(id, {
         ...extra,
-        hypotheses: { prix_achat: num(prixAchat), travaux_m2: num0(travaux), duree_mois: num(duree), exclus, revente_recalculee: calc?.recalc?.prix_revente ?? null },
+        hypotheses: { prix_achat: num(prixAchat), travaux_m2: modele === "personnalise" ? num0(travaux) : null, modele_travaux: modele === "personnalise" ? null : modele, duree_mois: num(duree), exclus, revente_recalculee: calc?.recalc?.prix_revente ?? null },
       });
       setMsg("Enregistré."); await charger();
     } catch (e: any) { setMsg(e.message); } finally { setBusy(false); }
@@ -115,7 +116,7 @@ function FicheDeal({ id }: { id: string }) {
       {analyseOk && an && (
         <section className="card stack">
           <p><strong>{an.resume}</strong></p>
-          <p className="muted small">{ETAT[an.etat_estime]} · travaux estimés {an.travaux_m2_bas}–{an.travaux_m2_haut} €/m² · motivation vendeur {an.score_motivation_vendeur}/10</p>
+          <p className="muted small">{ETAT[an.etat_estime]} · avis IA sur les travaux {an.travaux_m2_bas}–{an.travaux_m2_haut} €/m² (indicatif, la marge utilise ton forfait) · motivation vendeur {an.score_motivation_vendeur}/10</p>
           {an.signaux.length > 0 && <div><h3>Signaux</h3><ul>{an.signaux.map((s) => <li key={s}>{s}</li>)}</ul></div>}
           {an.red_flags.length > 0 && <div><h3>Red flags</h3><ul className="rf">{an.red_flags.map((s) => <li key={s}>{s}</li>)}</ul></div>}
           <div><h3>Potentiel</h3><p>{an.potentiel_valorisation}</p></div>
@@ -144,7 +145,16 @@ function FicheDeal({ id }: { id: string }) {
             <h2>Marge</h2>
             <div className="row3">
               <label>Prix d'achat négocié (€)<input inputMode="numeric" value={prixAchat} onChange={(e) => setPrixAchat(e.target.value)} /></label>
-              <label>Travaux (€/m²)<input inputMode="numeric" value={travaux} onChange={(e) => setTravaux(e.target.value)} /></label>
+              <label>Travaux
+                <select value={modele} onChange={(e) => {
+                  const m = e.target.value as ModeleTravaux | "personnalise"; setModele(m);
+                  if (m !== "personnalise") setTravaux(String(forfaitTravaux(m, f.parametres)));
+                }}>
+                  {MODELES_TRAVAUX.map((m) => <option key={m.id} value={m.id}>{m.label} · {forfaitTravaux(m.id, f.parametres)} €/m²</option>)}
+                  <option value="personnalise">Personnalisé</option>
+                </select>
+              </label>
+              {modele === "personnalise" && <label>Travaux (€/m²)<input inputMode="numeric" value={travaux} onChange={(e) => setTravaux(e.target.value)} /></label>}
               <label>Durée (mois)<input inputMode="numeric" value={duree} onChange={(e) => setDuree(e.target.value)} /></label>
             </div>
             <div className="table">

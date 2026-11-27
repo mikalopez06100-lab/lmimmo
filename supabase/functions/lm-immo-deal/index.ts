@@ -8,7 +8,7 @@ import Anthropic from "npm:@anthropic-ai/sdk@0";
 import { z } from "npm:zod@3.25.76";
 import { PROMPT_ANALYSE, PROMPT_VERSION } from "./prompt.ts";
 import {
-  calculerScore, classer, hashAnnonce, margesTroisHypotheses, normaliserUrl, plafonnerConfiance, travauxM2Moyen,
+  calculerScore, classer, hashAnnonce, margesTroisHypotheses, normaliserUrl, plafonnerConfiance, travauxRetenus,
   type Confiance, type Parametres, type Precision,
 } from "./marge.ts";
 
@@ -142,10 +142,10 @@ async function evaluer(annonceId: string) {
   }
   const h = d?.hypotheses ?? {};
   const analyse = an.resultat as Analyse;
+  const tr = travauxRetenus(h, analyse.etat_estime, p);
   const base = {
     prix_achat: Number(h.prix_achat ?? a.prix), surface: Number(a.surface),
-    travaux_m2: Number(h.travaux_m2 ?? travauxM2Moyen(analyse.travaux_m2_bas, analyse.travaux_m2_haut)),
-    duree_mois: Number(h.duree_mois ?? p.duree_mois),
+    travaux_m2: tr.travaux_m2, duree_mois: Number(h.duree_mois ?? p.duree_mois),
   };
   const revente = h.revente_recalculee ?? { p25: Number(est.p25), mediane: Number(est.mediane), p75: Number(est.p75) };
   const marges = margesTroisHypotheses(base, revente, p);
@@ -155,7 +155,7 @@ async function evaluer(annonceId: string) {
     baisse_prix: hist.plus_cher > 0, age_jours, nb_red_flags: analyse.red_flags.length }, p);
   const cl = classer(marges.p25.ratio_marge, score.total, est.confiance as Confiance, p);
   await sql`update lm_immo.annonces set score = ${score.total}, couleur = ${cl.couleur}, statut_pipeline = 'analyse' where id = ${annonceId}`;
-  return { base, marges, score, classement: cl };
+  return { base, modele_travaux: tr.modele, marges, score, classement: cl };
 }
 
 // ---------- Actions ----------
@@ -258,6 +258,7 @@ async function majDeal(id: string, b: any) {
   const h = b.hypotheses && typeof b.hypotheses === "object" ? b.hypotheses : null;
   const propre = h && {
     prix_achat: num(h.prix_achat), travaux_m2: h.travaux_m2 === 0 ? 0 : num(h.travaux_m2), duree_mois: num(h.duree_mois),
+    modele_travaux: ["aucun", "rafraichissement", "renovation_complete", "haut_de_gamme"].includes(h.modele_travaux) ? h.modele_travaux : null,
     exclus: Array.isArray(h.exclus) ? h.exclus.filter((x: unknown) => typeof x === "string").slice(0, 200) : [],
     revente_recalculee: h.revente_recalculee && ["p25", "mediane", "p75"].every((k) => num(h.revente_recalculee[k]))
       ? { p25: num(h.revente_recalculee.p25), mediane: num(h.revente_recalculee.mediane), p75: num(h.revente_recalculee.p75) } : null,

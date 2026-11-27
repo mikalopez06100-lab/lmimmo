@@ -10,7 +10,8 @@ Lis `BRIEF_agent_sourcing_LM-IMMO.md` avant toute chose : c'est la spec de réf�
   - `marge.ts` est partagé avec l'appli (recalcul en direct) : module pur, sans import.
   - Prompt : éditer `prompts/analyse.md` (bumper `version`), puis `npm run sync:prompt` et redéployer. Un test vérifie la synchro.
   - Secret requis côté Supabase : `ANTHROPIC_API_KEY` (Edge Functions > Secrets).
-  - Barème du score (sous-pondérations) et ordres de grandeur de travaux du prompt : choix provisoires, à valider par Michaël.
+  - Travaux : 3 forfaits de Michaël dans `parametres.valeurs.travaux_m2` (rafraîchissement 500, rénovation complète 1000, haut de gamme 1500 €/m²). Modèle proposé selon l'état IA (bon état → aucun, à rafraîchir → rafraîchissement, lourd/inconnu → rénovation complète), modifiable sur la fiche. La fourchette IA n'est plus qu'indicative.
+  - Barème du score (sous-pondérations) : choix provisoire, à valider par Michaël.
 - Tests : `npm test` (vitest).
 - L'appli n'utilise pas encore PostgREST sur `lm_immo` : l'estimation passe par l'edge function. Pour les phases suivantes, ajouter `lm_immo` aux schémas exposés (dashboard Supabase > API) ou passer par des routes serveur.
 - Styles en CSS simple (`app/globals.css`) ; migration vers Tailwind possible.

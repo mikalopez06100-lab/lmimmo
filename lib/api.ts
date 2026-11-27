@@ -23,7 +23,7 @@ export type Analyse = {
   potentiel_valorisation: string; resume: string; infos_manquantes: string[];
   erreur?: string;
 };
-export type Hypotheses = { prix_achat?: number | null; travaux_m2?: number | null; duree_mois?: number | null; exclus?: string[]; revente_recalculee?: { p25: number; mediane: number; p75: number } | null };
+export type Hypotheses = { prix_achat?: number | null; travaux_m2?: number | null; modele_travaux?: string | null; duree_mois?: number | null; exclus?: string[]; revente_recalculee?: { p25: number; mediane: number; p75: number } | null };
 export type Fiche = {
   annonce: {
     id: string; source: string; url: string | null; titre: string | null; prix: number | null; surface: number | null; nb_pieces: number | null;
