@@ -2,8 +2,9 @@
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import AuthGate from "@/components/AuthGate";
+import Nav from "@/components/Nav";
 import { chercherAdresse, type Adresse } from "@/lib/ban";
-import { estimer, supabase, type Estimation } from "@/lib/supabase";
+import { estimer, type Estimation } from "@/lib/supabase";
 
 const Carte = dynamic(() => import("@/components/CarteComparables"), { ssr: false });
 const eur = (n: number) => n.toLocaleString("fr-FR", { maximumFractionDigits: 0 });
@@ -36,10 +37,8 @@ function Estimer() {
   const precise = adr && (adr.type === "housenumber");
   return (
     <main className="wrap">
-      <header className="top">
-        <h1>Estimer <span className="muted">· DVF 06</span></h1>
-        <button className="ghost" onClick={() => supabase.auth.signOut()}>Déconnexion</button>
-      </header>
+      <Nav />
+      <h1>Estimer <span className="muted">· DVF 06</span></h1>
 
       <form onSubmit={go} className="card stack">
         <label className="rel">Adresse

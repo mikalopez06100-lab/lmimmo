@@ -2,7 +2,13 @@
   "name": "lm-immo-sourcing",
   "private": true,
   "version": "0.1.0",
-  "scripts": { "dev": "next dev", "build": "next build", "start": "next start" },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "vitest run",
+    "sync:prompt": "node scripts/sync-prompt.mjs"
+  },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.0",
     "leaflet": "^1.9.4",
@@ -11,5 +17,11 @@
     "react-dom": "^19.1.0",
     "react-leaflet": "^5.0.0"
   },
-  "devDependencies": { "@types/leaflet": "^1.9.12", "@types/node": "^22", "@types/react": "^19", "typescript": "^5" }
+  "devDependencies": {
+    "@types/leaflet": "^1.9.12",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "typescript": "^5",
+    "vitest": "^3.2.4"
+  }
 }

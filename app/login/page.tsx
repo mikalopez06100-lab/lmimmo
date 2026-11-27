@@ -11,7 +11,7 @@ export default function Login() {
     e.preventDefault(); setBusy(true); setErr(null);
     const { error } = await supabase.auth.signInWithPassword({ email, password: pwd });
     setBusy(false);
-    if (error) setErr("Identifiants incorrects."); else router.replace("/estimer");
+    if (error) setErr("Identifiants incorrects."); else router.replace("/");
   }
   return (
     <main className="wrap narrow">
